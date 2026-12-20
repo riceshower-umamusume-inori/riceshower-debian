@@ -1,0 +1,160 @@
+name: CI
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxfixes-dev libxext-dev libegl1-mesa-dev libudev-dev xvfb xauth imagemagick x11-utils libgl1-mesa-dri
+      - run: cargo fmt --all -- --check
+      - run: cargo check --all-targets
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all
+      - run: cargo build --release --bins
+      - name: Smoke test CLI and capture GUI screenshots under Xvfb
+        run: |
+          ./target/release/riceshower --help >/dev/null
+          ./target/release/riceshower list-components >/dev/null
+          bash tests/gui-smoke.sh ./target/release/riceshower-gui target/gui-smoke
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: riceshower-gui-smoke
+          path: target/gui-smoke/
+          if-no-files-found: ignore
+      - run: ./install.sh list-components
+
+  shell:
+    name: Shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck lua5.4
+      - run: sh tests/no-code-comments.sh
+      - run: sh tests/profile-package-availability-regression.sh
+      - run: sh tests/installer-bootstrap.sh
+      - run: sh tests/minimal-build-deps.sh
+      - run: sh tests/neovim-config.sh
+      - run: sh tests/yazi-integration.sh
+      - run: sh tests/opencode-desktop.sh
+      - run: sh tests/omp-orca.sh
+      - run: sh tests/app-catalog-manifests.sh
+      - run: sh tests/retroarch-core-downloads.sh
+      - run: sh tests/agent-integrations.sh
+      - run: sh tests/translator-llama.sh
+      - run: sh tests/llama-cpp-source-build.sh --help
+      - run: sh tests/gh-cli-install-staging.sh
+      - run: sh tests/fcitx5-lotus-patch.sh
+      - run: sh tests/audit-regressions.sh
+      - run: sh tests/pqc-ssh-key.sh
+      - run: sh tests/pqc-live-probes.sh
+      - run: sh tests/pqc-system-audit.sh
+      - run: sh tests/umbriel-keybinds.sh
+      - run: find dotfiles/files/nvim -type f -name '*.lua' -exec luac5.4 -p {} +
+      - run: shellcheck --exclude=SC1091 install.sh scripts/upgrade-to-sid.sh scripts/riceshower-dns-monitor scripts/riceshower-dns-egress scripts/riceshower-security-pqc scripts/install-twindesk-fullkvm.sh tests/twindesk-fullkvm-build.sh tests/dns-monitor.sh tests/dns-egress.sh tests/neovim-config.sh tests/neovim-runtime.sh tests/yazi-integration.sh scripts/install-opencode-desktop.sh tests/opencode-desktop.sh scripts/luna-translator scripts/llama-env.sh scripts/llama-cli scripts/llama-server tests/llama-cpp-source-build.sh tests/fcitx5-lotus-source-build.sh tests/fcitx5-lotus-patch.sh tests/gh-cli-source-build.sh tests/omp-orca.sh tests/agent-integrations.sh tests/gh-cli-install-staging.sh tests/audit-regressions.sh tests/pqc-ssh-key.sh tests/pqc-live-probes.sh tests/pqc-system-audit.sh tests/umbriel-keybinds.sh tests/profile-package-availability.sh tests/profile-package-availability-regression.sh tests/installer-bootstrap.sh tests/install-riceshower-app.sh tests/app-catalog-manifests.sh tests/retroarch-core-downloads.sh tests/gui-smoke.sh tests/gui-smoke-inner.sh scripts/install-riceshower-app.sh scripts/diagnose-linker.sh scripts/bootstrap-rust.sh scripts/ensure-build-deps.sh tests/minimal-build-deps.sh
+      - run: sh tests/dns-monitor.sh
+      - run: sh tests/dns-install-flow.sh
+      - run: sh tests/dns-egress.sh
+      - run: bash tests/install-riceshower-app.sh
+      - run: bash scripts/install-twindesk-fullkvm.sh --dry-run
+      - run: bash tests/twindesk-fullkvm-build.sh
+
+  debian:
+    name: Debian ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:13
+            manifest: debian-stable
+          - image: debian:testing
+            manifest: debian-testing
+          - image: debian:sid
+            manifest: debian-sid
+    container: ${{ matrix.image }}
+    env:
+      CARGO_HOME: /opt/cargo
+      RUSTUP_HOME: /opt/rustup
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          cat /etc/os-release
+          printf '\n/etc/debian_version: '
+          cat /etc/debian_version
+          grep -hE '^(URIs|Suites|Enabled):|^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
+      - run: |
+          output="$(./scripts/upgrade-to-sid.sh --dry-run)"
+          printf '%s\n' "$output"
+          if [ "${{ matrix.image }}" = "debian:sid" ]; then
+            printf '%s\n' "$output" | grep -q "Debian APT sources already target Sid"
+          else
+            printf '%s\n' "$output" | grep -q "would run: apt-get update"
+          fi
+      - run: |
+          for source_file in /etc/apt/sources.list.d/*.sources; do
+            [ -f "$source_file" ] || continue
+            sed -i '/^Components:/s/$/ contrib non-free non-free-firmware/' "$source_file"
+          done
+          dpkg --add-architecture i386
+          apt-get update
+          sh tests/profile-package-availability.sh "${{ matrix.manifest }}"
+      - run: apt-get update && apt-get install -y curl ca-certificates build-essential binutils lld pkg-config git neovim libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcb1-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxfixes-dev libxext-dev libegl1-mesa-dev libudev-dev
+      - name: Verify GCC can invoke the Debian LLD linker
+        run: |
+          printf 'int main(void) { return 0; }\n' | gcc -fuse-ld=lld -Wl,--icf=safe -Wl,-z,pack-relative-relocs -x c -o /tmp/riceshower-lld-smoke -
+          /tmp/riceshower-lld-smoke
+          rm -f /tmp/riceshower-lld-smoke
+      - run: sh tests/neovim-runtime.sh
+      - run: apt-get install --simulate --no-install-recommends mono-complete libgdiplus obs-studio obs-plugins retroarch
+      - run: apt-cache show crow-translate mono-complete libgdiplus obs-studio obs-plugins retroarch docker.io docker-compose pkexec libvulkan-dev spirv-headers glslc mesa-vulkan-drivers openssh-client systemd-zram-generator flatpak fuse3 libfuse2t64 nix-bin nix-setup-systemd nodejs npm neovim tree-sitter-cli kitty file ffmpeg 7zip jq poppler-utils xdg-utils libwayland-client0 libwayland-cursor0 libwayland-egl1 libgl1-mesa-dri libxkbcommon0 libxkbcommon-x11-0 libx11-6 libxcb1 libxrandr2 libxi6 libxcursor1 libxinerama1 libxfixes3 libxext6 libegl1 libgl1 >/dev/null
+      - run: mkdir -p "$CARGO_HOME" "$RUSTUP_HOME" && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | env HOME=/root CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" sh -s -- -y --profile minimal
+      - run: echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+      - run: cargo fmt --all -- --check && cargo check --all-targets && cargo clippy --all-targets -- -D warnings && cargo test --all && cargo build --release
+      - run: useradd -m ci && chown -R ci:ci . "$CARGO_HOME" "$RUSTUP_HOME"
+      - run: su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh list-components && ./install.sh install --dry-run --latest && ./install.sh install --dry-run --no-greeter --latest && ./install.sh package-managers --dry-run && ./install.sh install-app gh-cli --dry-run && ./install.sh install-app cloudflare-cli --dry-run && ./install.sh install-app oh-my-pi --dry-run && ./install.sh install-app orca --dry-run && ./install.sh install-app firefox-nightly --dry-run && ./install.sh install-app hermes-agent --dry-run && ./install.sh install-app hermes-desktop --dry-run && ./install.sh install-app harness2 --dry-run && ./install.sh install-app deepseek-harness-desktop --dry-run && ./install.sh install-app neohtop --dry-run && ./install.sh install-app fcitx5-lotus --dry-run && ./install.sh install-app localsend --dry-run && ./install.sh install-app spotify --dry-run && ./install.sh install-app obs-studio --dry-run && ./install.sh install-app telegram --dry-run && ./install.sh install-app keepass --dry-run && ./install.sh install-app retroarch --dry-run && ./install.sh install-app vscode --dry-run && ./install.sh install-app obsidian --dry-run && bash scripts/install-opencode-desktop.sh --dry-run'
+      - name: Install Fcitx5 Lotus source build dependencies on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: sh tests/fcitx5-lotus-source-build.sh --install-deps
+      - name: Build, test, and stage Fcitx5 Lotus from source on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: su ci -c 'cd "$GITHUB_WORKSPACE" && sh tests/fcitx5-lotus-source-build.sh'
+      - name: Install GitHub CLI source build dependencies on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: sh tests/gh-cli-source-build.sh --install-deps
+      - name: Build, test, and stage GitHub CLI from source on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: su ci -c 'cd "$GITHUB_WORKSPACE" && sh tests/gh-cli-source-build.sh'
+      - name: Build pinned Yazi workspace from source on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: |
+          su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh build --tool yazi'
+
+      - name: Build and install TwinDesk Full KVM from source on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: bash scripts/install-twindesk-fullkvm.sh
+
+      - name: Install llama.cpp CPU and Vulkan source build dependencies on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: sh tests/llama-cpp-source-build.sh --install-deps
+      - name: Build and smoke-test llama.cpp CLI and server on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: su ci -c 'cd "$GITHUB_WORKSPACE" && sh tests/llama-cpp-source-build.sh'
+
+      - name: Install Harness² from source twice on Debian Sid
+        if: matrix.image == 'debian:sid'
+        run: |
+          su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh install-app harness2 && "$HOME/.local/bin/harness2" --help >/dev/null && ./install.sh install-app harness2 && "$HOME/.local/bin/harness2" --help >/dev/null'

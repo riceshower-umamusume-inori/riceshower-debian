@@ -1,0 +1,24 @@
+id = "llama-cpp"
+name = "llama.cpp CLI"
+kind = "source"
+repo = "https://github.com/ggml-org/llama.cpp"
+source_url = "https://github.com/ggml-org/llama.cpp.git"
+git_commit = "a274a3948fa5c917d54a3f28fe8af74bca513688"
+min_build_space_gib = 8
+cleanup_command = ['''rm -rf -- "{source}/build"''']
+prepare_command = [
+  "sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential cmake git ccache libcurl4-openssl-dev libvulkan-dev spirv-headers glslc mesa-vulkan-drivers",
+]
+build_command = [
+  "cmake -S \"{source}\" -B \"{source}/build\" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DGGML_CUDA=OFF -DGGML_VULKAN=ON -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_TOOLS_INSTALL=OFF",
+  "cmake --build \"{source}/build\" --config Release --parallel 2 --target llama-cli llama-server"
+]
+install_command = [
+  "prefix=\"$HOME/.local/opt/noctalia-apps/llama-cpp\"; build=\"{source}/build/bin\"; install -d \"$prefix/bin\" \"$prefix/lib\" \"$HOME/.local/bin\" \"$HOME/.local/share/llama.cpp/models\"; cmake --install \"{source}/build\" --prefix \"$prefix\"; for name in llama-cli llama-server; do install -m 0755 \"$build/$name\" \"$prefix/bin/$name\"; done; for library in \"$build/\"*.so*; do [ -f \"$library\" ] || continue; install -m 0644 \"$library\" \"$prefix/lib/$(basename \"$library\")\"; done",
+  "install -m 0644 \"{catalog}/../scripts/llama-env.sh\" \"$HOME/.local/bin/llama-env.sh\"",
+  "install -m 0755 \"{catalog}/../scripts/llama-cli\" \"$HOME/.local/bin/llama-cli\"",
+  "install -m 0755 \"{catalog}/../scripts/llama-server\" \"$HOME/.local/bin/llama-server\"",
+  "for name in llama-cli llama-server; do test -x \"$HOME/.local/opt/noctalia-apps/llama-cpp/bin/$name\"; done"
+]
+verify_command = ["llama-cli", "--version"]
+notes = "Builds llama.cpp from a pinned upstream source commit for the local CPU with native CPU optimizations; CUDA is disabled; the baseline includes the vendor-neutral Vulkan backend and CPU fallback. Installs llama-cli and llama-server in ~/.local/bin, the runtime under ~/.local/opt/noctalia-apps/llama-cpp, and an empty model directory at ~/.local/share/llama.cpp/models. No model is downloaded and no server is started. Source ~/.local/bin/llama-env.sh to load LLAMA_CPP_HOME and LLAMA_CPP_MODELS into a shell."

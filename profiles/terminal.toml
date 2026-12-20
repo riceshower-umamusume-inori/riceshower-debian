@@ -1,0 +1,38 @@
+schema = 1
+id = "terminal"
+name = "Zsh + Starship + Neovim + Yazi terminal"
+packages = [
+  "zsh",
+  "starship",
+  "zsh-autosuggestions",
+  "zsh-syntax-highlighting",
+  "fzf",
+  "eza",
+  "bat",
+  "fd-find",
+  "ripgrep",
+  "zoxide",
+  "cargo",
+  "cmake",
+  "rustc",
+  "btop",
+  "fastfetch",
+  "neovim",
+  "kitty",
+  "tree-sitter-cli",
+  "file",
+  "ffmpeg",
+  "7zip",
+  "jq",
+  "poppler-utils",
+  "xdg-utils",
+  "rustfmt",
+  "wl-clipboard",
+  "xclip",
+  "unzip",
+  "curl",
+  "python3",
+  "nodejs",
+  "npm",
+]
+source_tools = ["starship", "yazi"]

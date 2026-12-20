@@ -1,0 +1,36 @@
+schema = 1
+id = "base"
+name = "Debian base"
+packages = [
+  "firmware-linux",
+  "firmware-misc-nonfree",
+  "earlyoom",
+  "timeshift",
+  "build-essential",
+  "curl",
+  "wget",
+  "git",
+  "openssh-client",
+  "ca-certificates",
+  "gnupg",
+  "btop",
+  "fastfetch",
+  "libwayland-client0",
+  "libwayland-cursor0",
+  "libwayland-egl1",
+  "libxkbcommon0",
+  "libxkbcommon-x11-0",
+  "libx11-6",
+  "libxcb1",
+  "libxrandr2",
+  "libxi6",
+  "libxcursor1",
+  "libxinerama1",
+  "libxfixes3",
+  "libxext6",
+  "libegl1",
+  "libgl1",
+  "libgl1-mesa-dri",
+]
+sources = ["contrib", "non-free", "non-free-firmware"]
+microcode = true

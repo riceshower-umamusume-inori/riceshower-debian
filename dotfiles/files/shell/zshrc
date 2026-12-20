@@ -1,0 +1,55 @@
+export HISTFILE="$HOME/.zsh_history"
+export HISTSIZE=100000
+export SAVEHIST=100000
+setopt HIST_IGNORE_ALL_DUPS HIST_IGNORE_SPACE SHARE_HISTORY
+setopt AUTO_CD AUTO_PUSHD PUSHD_IGNORE_DUPS
+setopt COMPLETE_IN_WORD ALWAYS_TO_END
+
+autoload -Uz compinit
+compinit
+
+[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ] && source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+[ -r /usr/share/doc/fzf/examples/key-bindings.zsh ] && source /usr/share/doc/fzf/examples/key-bindings.zsh
+
+bindkey -e
+if (( $+widgets[fzf-history-widget] )); then
+  bindkey '^R' fzf-history-widget
+  bindkey '^T' fzf-file-widget
+  bindkey '^[c' fzf-cd-widget
+fi
+
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh)"
+fi
+if command -v starship >/dev/null 2>&1; then
+  eval "$(starship init zsh)"
+fi
+
+alias ls='eza --icons --group-directories-first'
+alias ll='eza -l --icons --git --group-directories-first'
+alias la='eza -la --icons --git --group-directories-first'
+alias cat='bat --paging=never'
+alias grep='rg'
+alias find='fd'
+alias top='btop'
+
+export EDITOR=nvim
+export VISUAL=nvim
+export SUDO_EDITOR=nvim
+
+function y() {
+  local tmp cwd yazi_status
+  tmp="$(mktemp -t "yazi-cwd.XXXXXX")" || return
+  if command yazi "$@" --cwd-file="$tmp"; then
+    yazi_status=0
+  else
+    yazi_status=$?
+  fi
+  IFS= read -r -d '' cwd < "$tmp" || true
+  if [ -n "$cwd" ] && [ "$cwd" != "$PWD" ] && [ -d "$cwd" ]; then
+    builtin cd -- "$cwd" || yazi_status=$?
+  fi
+  command rm -f -- "$tmp"
+  return "$yazi_status"
+}

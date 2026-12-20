@@ -1,0 +1,23 @@
+id = "gh-cli"
+name = "GitHub CLI"
+kind = "source"
+repo = "https://github.com/cli/cli"
+source_url = "https://github.com/cli/cli.git"
+git_commit = "529111a21612ff1e29dc45e567a157df24e0e243"
+min_build_space_gib = 6
+min_build_inodes = 20000
+cleanup_command = ['''rm -rf -- "$HOME/.cache/noctalia-setup/go-build/gh-cli"''']
+prepare_command = [
+  '''sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential ca-certificates golang-go make''',
+  '''build_root="$HOME/.cache/noctalia-setup"; mkdir -p "$build_root/tmp/gh-cli" "$build_root/go-build/gh-cli" "$build_root/go-mod/gh-cli"''',
+]
+build_command = [
+  '''cd "{source}" && TMPDIR="$HOME/.cache/noctalia-setup/tmp/gh-cli" GOCACHE="$HOME/.cache/noctalia-setup/go-build/gh-cli" GOMODCACHE="$HOME/.cache/noctalia-setup/go-mod/gh-cli" GOMAXPROCS=8 GOFLAGS=-p=8 GOTOOLCHAIN=auto go mod download''',
+  '''cd "{source}" && TMPDIR="$HOME/.cache/noctalia-setup/tmp/gh-cli" GOCACHE="$HOME/.cache/noctalia-setup/go-build/gh-cli" GOMODCACHE="$HOME/.cache/noctalia-setup/go-mod/gh-cli" GOMAXPROCS=8 GOFLAGS=-p=8 GOTOOLCHAIN=auto go test -p 8 ./...''',
+  '''cd "{source}" && TMPDIR="$HOME/.cache/noctalia-setup/tmp/gh-cli" GOCACHE="$HOME/.cache/noctalia-setup/go-build/gh-cli" GOMODCACHE="$HOME/.cache/noctalia-setup/go-mod/gh-cli" GOMAXPROCS=8 GOFLAGS=-p=8 GOTOOLCHAIN=auto GH_VERSION=2.106.0 make bin/gh manpages completions'''
+]
+install_command = [
+  '''cd "{source}" && GOTOOLCHAIN=auto GH_VERSION=2.106.0 make install prefix="$HOME/.local"'''
+]
+verify_command = ["sh", "-c", "test -x \"$HOME/.local/bin/gh\" && \"$HOME/.local/bin/gh\" --version | grep -F 'gh version 2.106.0'"]
+notes = "Builds GitHub CLI v2.106.0 from the pinned upstream Go source commit. Debian APT provides the Go bootstrap compiler and Make; Go's toolchain selection downloads the exact Go 1.27.4 toolchain declared by upstream go.mod. Runs the upstream Go test suite, builds the CLI, man pages and shell completions, then installs them user-locally under ~/.local. No GitHub CLI third-party APT repository is added and authentication is never run automatically."

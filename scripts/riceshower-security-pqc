@@ -1,0 +1,367 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+usage() {
+  printf '%s\n' "Usage: riceshower-security-pqc {status|ssh-key|ssh-pqc-key|probe-ssh HOST [PORT]|probe-tls HOST [PORT]}"
+}
+
+valid_host() {
+  local host=$1
+  [[ $host =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] &&
+    [[ $host != *..* ]] &&
+    [[ $host != -* ]] &&
+    [[ $host != *.-* ]] &&
+    [[ $host != *-. ]]
+}
+
+valid_port() {
+  [[ $1 =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
+report_openssl() {
+  local kem_algorithms signature_algorithms
+  if ! command -v openssl >/dev/null 2>&1; then
+    printf '%s\n' "OpenSSL: unavailable"
+    return
+  fi
+  printf 'OpenSSL: %s\n' "$(openssl version 2>/dev/null || printf 'version unavailable')"
+  kem_algorithms=$(openssl list -kem-algorithms 2>/dev/null || true)
+  signature_algorithms=$(openssl list -signature-algorithms 2>/dev/null || true)
+  if grep -Eiq 'ML[-_]?KEM|MLKEM' <<< "$kem_algorithms"; then
+    printf '%s\n' "OpenSSL ML-KEM provider support: available"
+  else
+    printf '%s\n' "OpenSSL ML-KEM provider support: not detected"
+  fi
+  if grep -Eiq 'ML[-_]?DSA|MLDSA' <<< "$signature_algorithms"; then
+    printf '%s\n' "OpenSSL ML-DSA provider support: available"
+  else
+    printf '%s\n' "OpenSSL ML-DSA provider support: not detected"
+  fi
+  if grep -Eiq 'SLH[-_]?DSA|SLHDSA' <<< "$signature_algorithms"; then
+    printf '%s\n' "OpenSSL SLH-DSA provider support: available"
+  else
+    printf '%s\n' "OpenSSL SLH-DSA provider support: not detected"
+  fi
+}
+
+report_ssh() {
+  local kex_algorithms key_algorithms
+  if ! command -v ssh >/dev/null 2>&1; then
+    printf '%s\n' "OpenSSH client: unavailable"
+    return
+  fi
+  kex_algorithms=$(ssh -Q kex 2>/dev/null || true)
+  key_algorithms=$(ssh -Q key 2>/dev/null || true)
+  if grep -Fxq 'mlkem768x25519-sha256' <<< "$kex_algorithms"; then
+    printf '%s\n' "OpenSSH PQC hybrid KEX: mlkem768x25519-sha256 available"
+  elif grep -Fxq 'sntrup761x25519-sha512@openssh.com' <<< "$kex_algorithms"; then
+    printf '%s\n' "OpenSSH PQC hybrid KEX: sntrup761x25519-sha512@openssh.com available (older hybrid)"
+  else
+    printf '%s\n' "OpenSSH PQC hybrid KEX: not detected"
+  fi
+  if grep -Fxq 'ssh-mldsa44-ed25519' <<< "$key_algorithms"; then
+    printf '%s\n' "SSH PQC hybrid signature: ssh-mldsa44-ed25519 available"
+  else
+    printf '%s\n' "SSH PQC hybrid signature: not detected"
+  fi
+  printf '%s\n' "GitHub authentication remains on the separate Ed25519 key; GitHub compatibility for ML-DSA hybrid keys is not assumed."
+}
+
+report_vpn() {
+  local algorithms interfaces
+  printf '%s\n' "VPN readiness:"
+  if command -v swanctl >/dev/null 2>&1; then
+    printf '  strongSwan: %s\n' "$(swanctl --version 2>/dev/null | head -n 1 || printf 'installed; version unavailable')"
+    algorithms=$(swanctl --list-algs 2>/dev/null || true)
+    if grep -Eiq 'ML[-_]?KEM|MLKEM' <<< "$algorithms"; then
+      printf '%s\n' "  strongSwan ML-KEM support: available in the running daemon"
+      printf '%s\n' "  IKEv2 PQC status: capability only; peers must negotiate matching RFC 9370 additional KE proposals"
+    else
+      printf '%s\n' "  strongSwan ML-KEM support: not verified (daemon/plugin may be unavailable)"
+    fi
+  else
+    printf '%s\n' "  strongSwan: not installed"
+  fi
+  if command -v wg >/dev/null 2>&1; then
+    interfaces=$(wg show interfaces 2>/dev/null || true)
+    if [[ -n $interfaces ]]; then
+      printf '  WireGuard interfaces detected: %s\n' "$interfaces"
+    else
+      printf '%s\n' "  WireGuard: installed; no active interfaces detected"
+    fi
+    printf '%s\n' "  WireGuard is not post-quantum by default; a static PSK alone does not provide PQ forward secrecy."
+  else
+    printf '%s\n' "  WireGuard: not installed"
+  fi
+}
+
+report_storage() {
+  local devices
+  printf '%s\n' "Storage readiness:"
+  if ! command -v lsblk >/dev/null 2>&1; then
+    printf '%s\n' "  Block-device inventory: lsblk unavailable"
+    return
+  fi
+  devices=$(lsblk -rno TYPE,FSTYPE 2>/dev/null || true)
+  if grep -Eiq '(^|[[:space:]])crypt([[:space:]]|$)|crypto_LUKS' <<< "$devices"; then
+    printf '%s\n' "  LUKS/crypt encrypted block device detected"
+    printf '%s\n' "  LUKS keyslots are not PQC KEM key exchange; no existing volume or keyslot was modified."
+    printf '%s\n' "  AES-256 bulk encryption remains a suitable quantum-resistant symmetric choice when configured."
+  else
+    printf '%s\n' "  No LUKS/crypt mapping detected by lsblk (or no encrypted block device is present)"
+  fi
+}
+
+pqc_status() {
+  printf '%s\n' "RiceShower post-quantum readiness (read-only)"
+  report_openssl
+  report_ssh
+  report_vpn
+  report_storage
+  printf '%s\n' "Live SSH/TLS negotiation is endpoint-specific; use probe-ssh or probe-tls."
+  printf '%s\n' "This report does not change system crypto policy, VPN configuration, DNS, Secure Boot, GRUB, TPM, or disk encryption."
+  printf '%s\n' "A capability result is not proof of negotiated PQC or end-to-end quantum safety."
+  printf '%s\n' "Note: local capability is not proof that a live TLS/SSH connection negotiated PQC."
+}
+
+probe_ssh() {
+  local host=${1:?SSH probe requires a hostname}
+  local port=${2:-22}
+  local output algorithm
+  valid_host "$host" || { printf 'Invalid hostname: %s\n' "$host" >&2; return 2; }
+  valid_port "$port" || { printf 'Invalid TCP port: %s\n' "$port" >&2; return 2; }
+  command -v ssh >/dev/null 2>&1 || { printf '%s\n' "OpenSSH client is unavailable." >&2; return 1; }
+  printf 'Probing SSH key exchange: %s:%s\n' "$host" "$port"
+  printf '%s\n' "Probe is unauthenticated and does not persist host keys; it does not verify server identity."
+  output=$(ssh -F /dev/null \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -o IdentityAgent=none \
+    -o IdentitiesOnly=yes \
+    -o BatchMode=yes \
+    -o PreferredAuthentications=none \
+    -o PubkeyAuthentication=no \
+    -o PasswordAuthentication=no \
+    -o KbdInteractiveAuthentication=no \
+    -o ConnectTimeout=8 \
+    -vv -p "$port" "pqc-probe@$host" 2>&1) || true
+  algorithm=$(sed -n 's/.*kex: algorithm: //p' <<< "$output" | head -n 1)
+  if [[ -z $algorithm ]]; then
+    printf '%s\n' "SSH negotiation could not be verified. Check DNS, firewall, port, and server availability."
+    return 1
+  fi
+  case "$algorithm" in
+    mlkem768x25519-sha256|sntrup761x25519-sha512@openssh.com)
+      printf 'PQC hybrid key exchange negotiated: %s\n' "$algorithm"
+      ;;
+    *)
+      printf 'Classical-only SSH key exchange negotiated: %s\n' "$algorithm"
+      printf '%s\n' "The server did not negotiate one of the recognized PQ hybrid KEX algorithms."
+      return 2
+      ;;
+  esac
+}
+
+probe_tls() {
+  local host=${1:?TLS probe requires a hostname}
+  local port=${2:-443}
+  local output group
+  valid_host "$host" || { printf 'Invalid hostname: %s\n' "$host" >&2; return 2; }
+  valid_port "$port" || { printf 'Invalid TCP port: %s\n' "$port" >&2; return 2; }
+  command -v openssl >/dev/null 2>&1 || { printf '%s\n' "OpenSSL is unavailable." >&2; return 1; }
+  command -v timeout >/dev/null 2>&1 || { printf '%s\n' "The timeout utility is required for a bounded TLS probe." >&2; return 1; }
+  printf 'Probing TLS 1.3 key exchange: %s:%s\n' "$host" "$port"
+  output=$(timeout 12 openssl s_client \
+    -connect "${host}:${port}" \
+    -servername "$host" \
+    -tls1_3 \
+    -brief \
+    -verify_return_error \
+    -verify_hostname "$host" \
+    -CApath /etc/ssl/certs \
+    -groups X25519MLKEM768:X25519 \
+    </dev/null 2>&1) || true
+  if ! grep -Fq 'Verification: OK' <<< "$output"; then
+    printf '%s\n' "TLS certificate/hostname verification failed or was not confirmed; negotiated group is not reported as trusted."
+    return 1
+  fi
+  group=$(sed -n 's/.*Peer Temp Key: //p' <<< "$output" | head -n 1)
+  if [[ -z $group ]]; then
+    printf '%s\n' "TLS 1.3 key exchange could not be verified."
+    printf '%s\n' "The endpoint may be unavailable, lack TLS 1.3, or use an OpenSSL build without the requested hybrid group."
+    return 1
+  fi
+  case "$group" in
+    X25519MLKEM768|X25519MLKEM768*)
+      printf 'PQC hybrid TLS key exchange negotiated: %s\n' "$group"
+      ;;
+    *)
+      printf 'Classical-only TLS key exchange negotiated: %s\n' "$group"
+      printf '%s\n' "The endpoint did not negotiate the requested ML-KEM hybrid group."
+      return 2
+      ;;
+  esac
+}
+
+configure_ssh_client() {
+  local config="$HOME/.ssh/config"
+  if [[ -e $config ]]; then
+    if grep -Eq '^[[:space:]]*Host[[:space:]]+([^#]*[[:space:]])?github\.com([[:space:]]|$)' "$config"; then
+      printf '%s\n' "An existing GitHub SSH host block was found; preserving your SSH config."
+      printf '%s\n' "Review that block if you want it to select ~/.ssh/id_ed25519_riceshower."
+      return 0
+    fi
+    printf '\nHost github.com\n    HostName github.com\n    User git\n    IdentityFile ~/.ssh/id_ed25519_riceshower\n    IdentitiesOnly yes\n' >> "$config"
+  else
+    umask 077
+    cat > "$config" <<'CONFIG'
+Host github.com
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_ed25519_riceshower
+    IdentitiesOnly yes
+CONFIG
+  fi
+  chmod 600 "$config"
+  printf '%s\n' "SSH client configured to use the dedicated RiceShower key for github.com."
+}
+
+run_interactive_ssh_keygen() {
+  local key=$1 status
+  shift
+  if [[ ${RICESHOWER_TEST_NONINTERACTIVE:-0} != 1 && ( ! -t 0 || ! -t 1 || ! -t 2 ) ]]; then
+    printf '%s\n' "SSH key generation requires an interactive terminal (stdin, stdout and stderr must be TTYs)."
+    printf '%s\n' "Run this command directly in a terminal: ./install.sh security-pqc ssh-key"
+    return 2
+  fi
+  command -v timeout >/dev/null 2>&1 || {
+    printf '%s\n' "The timeout utility is required to prevent SSH key generation from hanging."
+    return 1
+  }
+  printf '%s\n' "Passphrase input is intentionally hidden: type your passphrase and press Enter, then repeat it."
+  if timeout --foreground -k 5 90 ssh-keygen "$@"; then
+    return 0
+  else
+    status=$?
+    rm -f -- "$key" "$key.pub"
+    if (( status == 124 || status == 137 )); then
+      printf '%s\n' "SSH key generation timed out after 90 seconds. No partial key files were kept." >&2
+    else
+      printf 'ssh-keygen failed (exit %s). Any partial new key files were removed.\n' "$status" >&2
+    fi
+    return "$status"
+  fi
+}
+
+setup_ssh_key() {
+  local key="$HOME/.ssh/id_ed25519_riceshower"
+  local public_key
+  command -v ssh-keygen >/dev/null 2>&1 || { printf '%s\n' "ssh-keygen is required; install openssh-client first." >&2; return 1; }
+  install -d -m 700 "$HOME/.ssh"
+  if [[ -e $key || -e $key.pub ]]; then
+    if [[ ! -s $key ]]; then
+      printf 'Refusing to generate a private key while existing key material is present: %s\n' "$key" >&2
+      return 1
+    fi
+    if [[ ! -s $key.pub ]]; then
+      printf 'Private key exists but its public key is missing: %s.pub\n' "$key" >&2
+      printf '%s\n' "Recover the public key from the existing private key; no new key was generated." >&2
+      return 1
+    fi
+  fi
+  if [[ ! -e $key ]]; then
+    printf '%s\n' "Creating a dedicated GitHub authentication key."
+    if run_interactive_ssh_keygen "$key" -t ed25519 -f "$key" -C "RiceShower $(hostname)"; then
+      :
+    else
+      local status=$?
+      [[ $status == 2 ]] && return 0
+      return "$status"
+    fi
+  fi
+  chmod 600 "$key"
+  chmod 644 "$key.pub"
+  configure_ssh_client
+  public_key=$(cat "$key.pub")
+  [[ $public_key == ssh-ed25519\ * ]] || { printf '%s\n' "The existing public key is not an Ed25519 SSH key; refusing GitHub registration." >&2; return 1; }
+  printf '\nGitHub SSH key files are ready:\n'
+  printf '  Private key (keep secret): %s\n' "$key"
+  printf '  Public key (copy this):    %s.pub\n\n' "$key"
+  printf '%s\n' "----- BEGIN PUBLIC KEY -----"
+  printf '%s\n' "$public_key"
+  printf '%s\n' "----- END PUBLIC KEY -----"
+  printf '\n%s\n' "Manually add this public key at: https://github.com/settings/keys"
+  printf '%s\n' "Choose 'Authentication Key'. RiceShower will not log in to GitHub or upload any key."
+  printf '%s\n' "After registration, test with: ssh -T git@github.com"
+  printf '%s\n' "Note: Ed25519 is not a post-quantum signature algorithm."
+}
+
+setup_ssh_pqc_key() {
+  local key="$HOME/.ssh/id_mldsa44_ed25519_riceshower"
+  local public_key key_algorithms
+  if ! command -v ssh >/dev/null 2>&1 || ! command -v ssh-keygen >/dev/null 2>&1; then
+    printf '%s\n' "OpenSSH client and ssh-keygen are required." >&2
+    return 1
+  fi
+  key_algorithms=$(ssh -Q key 2>/dev/null || true)
+  if ! grep -Fxq 'ssh-mldsa44-ed25519' <<< "$key_algorithms"; then
+    printf '%s\n' "This OpenSSH build does not support ssh-mldsa44-ed25519; use OpenSSH 10.5+ when available." >&2
+    return 1
+  fi
+  install -d -m 700 "$HOME/.ssh"
+  if [[ -e $key || -e $key.pub ]]; then
+    printf '%s\n' "Refusing to overwrite an existing PQC SSH key or public key." >&2
+    return 1
+  fi
+  printf '%s\n' "Creating a separate ML-DSA-44 + Ed25519 hybrid SSH authentication key."
+  printf '%s\n' "Use only with a server/CA that supports ssh-mldsa44-ed25519; this is not the GitHub key."
+  run_interactive_ssh_keygen "$key" -t ssh-mldsa44-ed25519 -f "$key" -C "RiceShower PQC SSH $(hostname)" || return $?
+  chmod 600 "$key"
+  chmod 644 "$key.pub"
+  public_key=$(cat "$key.pub")
+  [[ $public_key == ssh-mldsa44-ed25519\ * ]] || {
+    printf '%s\n' "Generated public key did not match the requested hybrid signature format." >&2
+    return 1
+  }
+  printf '\nPQC hybrid SSH key files are ready:\n'
+  printf '  Private key (keep secret): %s\n' "$key"
+  printf '  Public key (share only with a compatible SSH server): %s.pub\n' "$key"
+  printf '%s\n' "----- BEGIN PUBLIC KEY -----"
+  printf '%s\n' "$public_key"
+  printf '%s\n' "----- END PUBLIC KEY -----"
+  printf '%s\n' "This key is not registered with GitHub and must not replace the GitHub Ed25519 key."
+}
+
+main() {
+  local action=${1:-status}
+  if [[ $# -gt 0 ]]; then shift; fi
+  case "$action" in
+    status)
+      [[ $# -eq 0 ]] || { usage >&2; return 2; }
+      pqc_status
+      ;;
+    probe-ssh)
+      [[ $# -ge 1 && $# -le 2 ]] || { usage >&2; return 2; }
+      probe_ssh "$@"
+      ;;
+    probe-tls)
+      [[ $# -ge 1 && $# -le 2 ]] || { usage >&2; return 2; }
+      probe_tls "$@"
+      ;;
+    ssh-key)
+      [[ $# -eq 0 ]] || { usage >&2; return 2; }
+      setup_ssh_key
+      ;;
+    ssh-pqc-key)
+      [[ $# -eq 0 ]] || { usage >&2; return 2; }
+      setup_ssh_pqc_key
+      ;;
+    -h|--help) usage ;;
+    *)
+      printf 'Unknown action: %s\n' "$action" >&2
+      usage >&2
+      return 2
+      ;;
+  esac
+}
+main "$@"
