@@ -519,12 +519,8 @@ mod tests {
             timeout: std::cell::RefCell::new(None),
         };
 
-        let error = resolve_commit(
-            "https://github.com/noctalia-dev/umbriel",
-            "main",
-            &runner,
-        )
-        .unwrap_err();
+        let error =
+            resolve_commit("https://github.com/noctalia-dev/umbriel", "main", &runner).unwrap_err();
         assert!(format!("{error:#}").contains("timed out after 30s"));
         assert_eq!(*runner.timeout.borrow(), Some(Duration::from_secs(30)));
     }
