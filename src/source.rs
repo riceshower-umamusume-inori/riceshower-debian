@@ -479,7 +479,7 @@ mod tests {
             output: crate::process::CommandOutput {
                 success: true,
                 code: Some(0),
-                stdout: format!("{commit}\\trefs/heads/main\\n"),
+                stdout: format!("{commit}\trefs/heads/main\n"),
                 stderr: String::new(),
             },
             calls: std::cell::RefCell::new(Vec::new()),
