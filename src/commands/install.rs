@@ -250,7 +250,7 @@ pub(super) fn install_plan(
             .get(id)
             .with_context(|| format!("component '{id}' disappeared"))?;
         let commit = if options.latest {
-            resolve_commit(&component.repo, &component.git_ref)?
+            resolve_commit(&component.repo, &component.git_ref, &SystemRunner)?
         } else {
             lock.components[id].commit.clone()
         };

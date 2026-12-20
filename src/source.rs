@@ -9,34 +9,32 @@ use std::time::Duration;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-pub fn resolve_commit(repository: &str, git_ref: &str) -> Result<String> {
+pub fn resolve_commit(repository: &str, git_ref: &str, runner: &dyn Runner) -> Result<String> {
     validate_repository(repository)?;
     validate_branch_name(git_ref)?;
 
     let expected_ref = format!("refs/heads/{git_ref}");
-    let output = Command::new("git")
-        .args([
+    let output = runner.run_with_timeout(
+        "git",
+        &[
             "ls-remote",
             "--exit-code",
             "--heads",
             repository,
             &expected_ref,
-        ])
-        .output()
-        .with_context(|| format!("starting git ls-remote for {repository}"))?;
+        ],
+        Duration::from_secs(30),
+    )?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let details = stderr.trim();
+    if !output.success {
+        let details = output.stderr.trim();
         if details.is_empty() {
             bail!("remote branch '{git_ref}' was not found in {repository}");
         }
         bail!("could not resolve '{git_ref}' in {repository}: {details}");
     }
 
-    let stdout =
-        String::from_utf8(output.stdout).context("git ls-remote returned non-UTF-8 output")?;
-    parse_ls_remote(&stdout, &expected_ref)
+    parse_ls_remote(&output.stdout, &expected_ref)
 }
 
 fn validate_repository(repository: &str) -> Result<()> {
@@ -438,6 +436,98 @@ fn validate_cache_segment(component_id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ResolveCommitRunner {
+        output: crate::process::CommandOutput,
+        calls: std::cell::RefCell<Vec<(String, Vec<String>)>>,
+        timeout: std::cell::RefCell<Option<Duration>>,
+    }
+
+    impl Runner for ResolveCommitRunner {
+        fn run(&self, _program: &str, _args: &[&str]) -> Result<crate::process::CommandOutput> {
+            panic!("resolve_commit must use the bounded runner");
+        }
+
+        fn run_with_stdin(
+            &self,
+            _program: &str,
+            _args: &[&str],
+            _input: &str,
+        ) -> Result<crate::process::CommandOutput> {
+            panic!("resolve_commit must not read subprocess stdin");
+        }
+
+        fn run_with_timeout(
+            &self,
+            program: &str,
+            args: &[&str],
+            timeout: Duration,
+        ) -> Result<crate::process::CommandOutput> {
+            self.calls.borrow_mut().push((
+                program.to_string(),
+                args.iter().map(|value| (*value).to_string()).collect(),
+            ));
+            *self.timeout.borrow_mut() = Some(timeout);
+            Ok(self.output.clone())
+        }
+    }
+
+    #[test]
+    fn resolves_remote_branch_with_a_bounded_git_command() {
+        let commit = "a909081a934a80bb7685080884ffaaa30c857e4c";
+        let runner = ResolveCommitRunner {
+            output: crate::process::CommandOutput {
+                success: true,
+                code: Some(0),
+                stdout: format!("{commit}\\trefs/heads/main\\n"),
+                stderr: String::new(),
+            },
+            calls: std::cell::RefCell::new(Vec::new()),
+            timeout: std::cell::RefCell::new(None),
+        };
+
+        assert_eq!(
+            resolve_commit("https://github.com/noctalia-dev/umbriel", "main", &runner).unwrap(),
+            commit
+        );
+        assert_eq!(*runner.timeout.borrow(), Some(Duration::from_secs(30)));
+        assert_eq!(
+            runner.calls.borrow().as_slice(),
+            &[(
+                "git".to_string(),
+                vec![
+                    "ls-remote".to_string(),
+                    "--exit-code".to_string(),
+                    "--heads".to_string(),
+                    "https://github.com/noctalia-dev/umbriel".to_string(),
+                    "refs/heads/main".to_string(),
+                ],
+            )]
+        );
+    }
+
+    #[test]
+    fn reports_remote_ref_timeout_without_waiting_indefinitely() {
+        let runner = ResolveCommitRunner {
+            output: crate::process::CommandOutput {
+                success: false,
+                code: None,
+                stdout: String::new(),
+                stderr: "timed out after 30s".to_string(),
+            },
+            calls: std::cell::RefCell::new(Vec::new()),
+            timeout: std::cell::RefCell::new(None),
+        };
+
+        let error = resolve_commit(
+            "https://github.com/noctalia-dev/umbriel",
+            "main",
+            &runner,
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("timed out after 30s"));
+        assert_eq!(*runner.timeout.borrow(), Some(Duration::from_secs(30)));
+    }
 
     #[test]
     fn parses_only_the_requested_remote_branch() {
