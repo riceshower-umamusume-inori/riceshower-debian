@@ -49,11 +49,17 @@ cd "$source_dir"
 export TMPDIR="$build_tmp"
 export GOCACHE="$HOME/.cache/noctalia-setup/go-build/gh-cli-test"
 export GOMODCACHE="$HOME/.cache/noctalia-setup/go-mod/gh-cli-test"
-export GOMAXPROCS=8
-export GOFLAGS=-p=8
+cpu=$(nproc)
+available_kib=$(awk '/MemAvailable:/ { print $2 }' /proc/meminfo)
+mem_jobs=$(( available_kib / (2 * 1024 * 1024) ))
+if [ "$mem_jobs" -lt 1 ]; then mem_jobs=1; fi
+jobs=$cpu
+if [ "$mem_jobs" -lt "$jobs" ]; then jobs=$mem_jobs; fi
+export GOMAXPROCS="$jobs"
+export GOFLAGS="-p=$jobs"
 mkdir -p "$GOCACHE" "$GOMODCACHE"
 GOTOOLCHAIN=auto go mod download
-GOTOOLCHAIN=auto go test -p 8 ./...
+GOTOOLCHAIN=auto go test -p "$jobs" ./...
 GOTOOLCHAIN=auto GH_VERSION=2.106.0 make bin/gh manpages completions
 GOTOOLCHAIN=auto GH_VERSION=2.106.0 make install prefix="$stage/usr/local"
 test -x "$stage/usr/local/bin/gh"

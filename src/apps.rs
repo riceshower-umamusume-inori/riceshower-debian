@@ -1,4 +1,4 @@
-use crate::build::BUILD_JOBS;
+use crate::build::build_jobs;
 use crate::process::Runner;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -1541,13 +1541,14 @@ fn run_source_recipe(
     recipe: &str,
     context: &str,
 ) -> Result<()> {
+    let jobs = build_jobs().to_string();
     let args = vec![
         format!("TMPDIR={temporary_directory}"),
         format!("TMP={temporary_directory}"),
         format!("TEMP={temporary_directory}"),
-        format!("CARGO_BUILD_JOBS={BUILD_JOBS}"),
-        format!("CMAKE_BUILD_PARALLEL_LEVEL={BUILD_JOBS}"),
-        format!("MAKEFLAGS=-j{BUILD_JOBS}"),
+        format!("CARGO_BUILD_JOBS={jobs}"),
+        format!("CMAKE_BUILD_PARALLEL_LEVEL={jobs}"),
+        format!("MAKEFLAGS=-j{jobs}"),
         "sh".to_string(),
         "-eu".to_string(),
         "-c".to_string(),
@@ -1559,12 +1560,15 @@ fn run_source_recipe(
 }
 
 fn expand_source_recipe(recipe: &str, source: &str, catalog_directory: &Path) -> Result<String> {
-    Ok(recipe.replace("{source}", source).replace(
-        "{catalog}",
-        catalog_directory
-            .to_str()
-            .context("invalid app catalog path")?,
-    ))
+    Ok(recipe
+        .replace("{source}", source)
+        .replace(
+            "{catalog}",
+            catalog_directory
+                .to_str()
+                .context("invalid app catalog path")?,
+        )
+        .replace("{jobs}", &build_jobs().to_string()))
 }
 
 fn run_source_cleanup(

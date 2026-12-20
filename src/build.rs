@@ -13,7 +13,31 @@ use std::time::Duration;
 
 pub const SYSTEM_PREFIX: &str = "/usr/local";
 const BUILD_TIMEOUT: Duration = Duration::from_secs(1800);
-pub(crate) const BUILD_JOBS: usize = 8;
+const BYTES_PER_BUILD_JOB: u64 = 2 * 1024 * 1024 * 1024;
+
+fn available_memory_bytes() -> Option<u64> {
+    let text = fs::read_to_string("/proc/meminfo").ok()?;
+    let entry = text
+        .lines()
+        .find_map(|line| line.strip_prefix("MemAvailable:"))?;
+    let kilobytes = entry.split_whitespace().next()?.parse::<u64>().ok()?;
+    kilobytes.checked_mul(1024)
+}
+
+fn build_jobs_from(cpu: usize, available_bytes: Option<u64>) -> usize {
+    let cpu = cpu.max(1);
+    match available_bytes {
+        Some(bytes) => (bytes / BYTES_PER_BUILD_JOB).clamp(1, cpu as u64) as usize,
+        None => cpu,
+    }
+}
+
+pub(crate) fn build_jobs() -> usize {
+    let cpu = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    build_jobs_from(cpu, available_memory_bytes())
+}
 
 struct BuildOutputGuard {
     build_dir: PathBuf,
@@ -178,7 +202,7 @@ pub fn build_component(
     set_environment_value(&mut build_environment, "TMPDIR", &temporary);
     set_environment_value(&mut build_environment, "TMP", &temporary);
     set_environment_value(&mut build_environment, "TEMP", &temporary);
-    let jobs = BUILD_JOBS.to_string();
+    let jobs = build_jobs().to_string();
     set_environment_value(&mut build_environment, "CARGO_BUILD_JOBS", &jobs);
     set_environment_value(&mut build_environment, "CMAKE_BUILD_PARALLEL_LEVEL", &jobs);
     set_environment_value(&mut build_environment, "MAKEFLAGS", &format!("-j{jobs}"));
@@ -275,7 +299,7 @@ pub fn build_component(
             "-C".to_string(),
             path_string(&build_dir)?,
             "--jobs".to_string(),
-            BUILD_JOBS.to_string(),
+            jobs.clone(),
         ];
         run_meson(runner, &compile, "meson compile", &build_environment)?;
 
@@ -922,6 +946,20 @@ mod tests {
     use crate::process::{CommandOutput, Runner};
 
     #[test]
+    fn build_jobs_scales_with_cpu_and_available_memory() {
+        let gib = 1024u64 * 1024 * 1024;
+        let cases = [
+            (44, Some(32 * gib), 16),
+            (64, Some(8 * gib), 4),
+            (2, Some(2 * gib), 1),
+            (12, None, 12),
+        ];
+        for (cpu, available, expected) in cases {
+            assert_eq!(build_jobs_from(cpu, available), expected);
+        }
+    }
+
+    #[test]
     fn build_environment_restores_system_linker_directories_after_custom_path_override() {
         let environment = vec![(
             "PATH".to_string(),
@@ -1157,6 +1195,7 @@ mod tests {
 
     #[test]
     fn build_environment_overrides_unbounded_user_parallelism_and_tmp_paths() {
+        let jobs = build_jobs().to_string();
         let mut environment = vec![
             ("TMPDIR".to_string(), "/tmp".to_string()),
             ("CARGO_BUILD_JOBS".to_string(), "32".to_string()),
@@ -1164,17 +1203,9 @@ mod tests {
             ("MAKEFLAGS".to_string(), "-j32".to_string()),
         ];
         set_environment_value(&mut environment, "TMPDIR", "/home/test/tmp");
-        set_environment_value(
-            &mut environment,
-            "CARGO_BUILD_JOBS",
-            &BUILD_JOBS.to_string(),
-        );
-        set_environment_value(&mut environment, "MAKEFLAGS", &format!("-j{BUILD_JOBS}"));
-        set_environment_value(
-            &mut environment,
-            "CMAKE_BUILD_PARALLEL_LEVEL",
-            &BUILD_JOBS.to_string(),
-        );
+        set_environment_value(&mut environment, "CARGO_BUILD_JOBS", &jobs);
+        set_environment_value(&mut environment, "MAKEFLAGS", &format!("-j{jobs}"));
+        set_environment_value(&mut environment, "CMAKE_BUILD_PARALLEL_LEVEL", &jobs);
         let value = |key: &str| {
             environment
                 .iter()
@@ -1184,9 +1215,9 @@ mod tests {
                 .as_str()
         };
         assert_eq!(value("TMPDIR"), "/home/test/tmp");
-        assert_eq!(value("CARGO_BUILD_JOBS"), "8");
-        assert_eq!(value("CMAKE_BUILD_PARALLEL_LEVEL"), "8");
-        assert_eq!(value("MAKEFLAGS"), "-j8");
+        assert_eq!(value("CARGO_BUILD_JOBS"), jobs.as_str());
+        assert_eq!(value("CMAKE_BUILD_PARALLEL_LEVEL"), jobs.as_str());
+        assert_eq!(value("MAKEFLAGS"), format!("-j{jobs}").as_str());
     }
 
     #[test]
@@ -1231,7 +1262,7 @@ mod tests {
     }
 
     #[test]
-    fn meson_compile_uses_eight_parallel_jobs() {
+    fn meson_compile_uses_detected_parallel_jobs() {
         let manifest = repository();
         let component = manifest.components["umbriel"].clone();
         let directory = tempfile::tempdir().unwrap();
@@ -1265,9 +1296,10 @@ mod tests {
                 .map(|(_, value)| value.as_str())
                 .expect("build job setting is missing")
         };
-        assert_eq!(value("CARGO_BUILD_JOBS"), "8");
-        assert_eq!(value("CMAKE_BUILD_PARALLEL_LEVEL"), "8");
-        assert_eq!(value("MAKEFLAGS"), "-j8");
+        let jobs = build_jobs().to_string();
+        assert_eq!(value("CARGO_BUILD_JOBS"), jobs.as_str());
+        assert_eq!(value("CMAKE_BUILD_PARALLEL_LEVEL"), jobs.as_str());
+        assert_eq!(value("MAKEFLAGS"), format!("-j{jobs}").as_str());
     }
 
     #[test]
