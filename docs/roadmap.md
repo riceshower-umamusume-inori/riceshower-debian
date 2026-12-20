@@ -21,7 +21,7 @@ Repo này mới bắt đầu lại lịch sử; không mang roadmap đa distro c
 
 - [x] Cache XDG theo component/SHA, verify HEAD, allowlist GitHub, timeout, chống cache bẩn.
 - [x] Từ chối submodule/git-lfs.
-- [ ] Fetch upstream `main` mặc định khi cài (hiện build command dùng lock).
+- [ ] CLI install fetch upstream `main` mặc định (hiện CLI giữ commit trong lock; Wizard bật `--latest`; build vẫn dùng lock).
 
 ## Giai đoạn 3 — Build/staging
 
