@@ -3,7 +3,6 @@ use crate::process::Runner;
 use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -436,6 +435,7 @@ fn validate_cache_segment(component_id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     struct ResolveCommitRunner {
         output: crate::process::CommandOutput,
