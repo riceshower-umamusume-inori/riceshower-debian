@@ -124,7 +124,7 @@ jobs:
       - run: mkdir -p "$CARGO_HOME" "$RUSTUP_HOME" && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | env HOME=/root CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" sh -s -- -y --profile minimal
       - run: echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - run: cargo fmt --all -- --check && cargo check --all-targets && cargo clippy --all-targets -- -D warnings && cargo test --all && cargo build --release
-      - run: useradd -m ci && printf "ci ALL=(ALL) NOPASSWD: ALL\\n" > /etc/sudoers.d/ci && chmod 0440 /etc/sudoers.d/ci && chown -R ci:ci . "$CARGO_HOME" "$RUSTUP_HOME"
+      - run: useradd -m ci && echo ci\\ ALL\\=\\(ALL\\)\\ NOPASSWD\\:ALL > /etc/sudoers.d/ci && chmod 0440 /etc/sudoers.d/ci && chown -R ci:ci . "$CARGO_HOME" "$RUSTUP_HOME"
       - run: su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh list-components && ./install.sh install --dry-run --latest && ./install.sh install --dry-run --no-greeter --latest && ./install.sh package-managers --dry-run && sh tests/app-catalog-dry-run.sh && bash scripts/install-opencode-desktop.sh --dry-run'
       - name: Install Fcitx5 Lotus source build dependencies on Debian Sid
         if: matrix.image == 'debian:sid'
