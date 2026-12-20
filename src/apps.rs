@@ -1780,7 +1780,6 @@ fn install_source_at(
             Some(&root),
             minimum_gib,
             minimum_inodes,
-            false,
             runner,
         )?;
     } else {
@@ -1804,7 +1803,6 @@ fn install_source_at(
             Some(&root),
             minimum_gib,
             minimum_inodes,
-            true,
             runner,
         )?;
         for recipe in &app.build_command {
@@ -1840,7 +1838,6 @@ fn install_source_at(
             Some(&root),
             minimum_gib,
             minimum_inodes,
-            true,
             runner,
         )?;
     }
