@@ -4,10 +4,17 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 python3 - "$root/apps" <<'PY'
 import pathlib
 import re
+import shlex
 import sys
 import tomllib
 
 directory = pathlib.Path(sys.argv[1])
+ci_path = directory.parent / ".github" / "workflows" / "ci.yml"
+ci_text = ci_path.read_text(encoding="utf-8")
+shellcheck_line = next(line for line in ci_text.splitlines() if "shellcheck --exclude=SC1091 " in line)
+shellcheck_args = shlex.split(shellcheck_line.partition("shellcheck ")[2])
+for relative_path in shellcheck_args[1:]:
+    assert (directory.parent / relative_path).is_file(), f"CI ShellCheck input does not exist: {relative_path}"
 seen = set()
 for path in sorted(directory.glob("*.toml")):
     app = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -59,9 +66,6 @@ for app_id, cleanup_path in {
 }.items():
     cleanup = "\\n".join(tomllib.loads((directory / f"{app_id}.toml").read_text(encoding="utf-8")).get("cleanup_command", []))
     assert cleanup_path in cleanup, f"{app_id} must declare cleanup for its own partial build outputs"
-
-luna = tomllib.loads((directory / "luna-translator.toml").read_text(encoding="utf-8"))
-assert luna.get("install_requires_build") is True and luna.get("min_build_space_gib") == 10, "Luna Docker image build must preflight its Docker storage filesystem"
 
 harness = tomllib.loads((directory / "harness2.toml").read_text(encoding="utf-8"))
 assert harness.get("install_requires_build") is True, "Harness2 builds from source during uv tool install"

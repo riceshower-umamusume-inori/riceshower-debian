@@ -904,7 +904,6 @@ fn install_upstream_installer(
         None,
         app.min_build_space_gib.unwrap_or(2).max(2),
         app.min_build_inodes.unwrap_or(10_000).max(10_000),
-        false,
         runner,
     )?;
     let nonce = std::time::SystemTime::now()
@@ -1460,7 +1459,6 @@ fn preflight_source_build_storage(
     source_dir: Option<&Path>,
     minimum_gib: u32,
     minimum_inodes: u64,
-    check_external_storage: bool,
     runner: &dyn Runner,
 ) -> Result<String> {
     validate_id(app_id)?;
@@ -1503,19 +1501,6 @@ fn preflight_source_build_storage(
         if path.exists() {
             paths.push(path);
         }
-    }
-    if check_external_storage && app_id == "luna-translator" {
-        let docker_root = run_sudo(
-            runner,
-            &["docker", "info", "--format", "{{.DockerRootDir}}"],
-            "checking Docker image build storage",
-        )?;
-        let docker_root = docker_root.trim();
-        let docker_path = Path::new(docker_root);
-        if docker_root.is_empty() || !docker_path.is_absolute() || !docker_path.is_dir() {
-            bail!("Docker returned an invalid DockerRootDir while checking Luna Translator build storage");
-        }
-        paths.push(docker_path.to_path_buf());
     }
     let mut seen = BTreeSet::new();
     for path in paths {
@@ -1625,7 +1610,6 @@ fn install_source_at(
             None,
             minimum_gib,
             minimum_inodes,
-            false,
             runner,
         )?;
     }
@@ -2534,7 +2518,7 @@ mod tests {
             available_inodes: 100_000,
         };
         let error =
-            preflight_source_build_storage(&home, "capacity-test", None, 2, 10_000, false, &runner)
+            preflight_source_build_storage(&home, "capacity-test", None, 2, 10_000, &runner)
                 .unwrap_err()
                 .to_string();
         assert!(error.contains("at least 2048 MiB free"));
@@ -2574,33 +2558,6 @@ mod tests {
     }
 
     #[test]
-    fn luna_source_preflight_skips_docker_before_prepare_phase() {
-        let home = std::env::temp_dir().join(format!(
-            "riceshower-luna-preflight-test-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&home).unwrap();
-        let runner = SourceCacheRunner {
-            calls: std::cell::RefCell::new(Vec::new()),
-            source_url: String::new(),
-            commit: String::new(),
-            available_kib: 16 * 1024 * 1024,
-            available_inodes: 100_000,
-        };
-        preflight_source_build_storage(&home, "luna-translator", None, 10, 10_000, false, &runner)
-            .unwrap();
-        assert!(
-            !runner
-                .calls
-                .borrow()
-                .iter()
-                .any(|(program, _)| program == "sudo"),
-            "Docker storage must be checked only after Docker is installed and prepared"
-        );
-        fs::remove_dir_all(home).unwrap();
-    }
-
-    #[test]
     fn cached_source_apps_reconcile_host_prerequisites_before_building() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("apps");
         let apps = load(&root).unwrap();
@@ -2608,7 +2565,6 @@ mod tests {
             "fcitx5-lotus",
             "gh-cli",
             "llama-cpp",
-            "luna-translator",
             "neohtop",
             "opencode-desktop",
         ] {
@@ -2626,13 +2582,6 @@ mod tests {
                 "source app '{id}' must not hide host package setup inside the cached build"
             );
         }
-        let luna = apps.iter().find(|app| app.id == "luna-translator").unwrap();
-        assert!(
-            luna.prepare_command
-                .iter()
-                .any(|command| command.contains("systemctl enable --now docker")),
-            "Luna must ensure Docker is running even when its build is cached"
-        );
         let harness = apps.iter().find(|app| app.id == "harness2").unwrap();
         assert!(
             harness

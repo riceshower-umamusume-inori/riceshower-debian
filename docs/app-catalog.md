@@ -273,14 +273,6 @@ Crow Translate is installed from Debian's own `crow-translate` package. Debian
 4.x series. It is a lightweight Qt desktop translator with OCR and selection
 translation support. Run it with `crow` or launch it from the application menu.
 
-Luna Translator is deployed as a self-hosted Web workspace from a pinned
-upstream source commit. RiceShower installs Debian's Docker Engine and Compose,
-enables the Docker service, builds the upstream backend and web containers, and
-binds the web UI to localhost port 8088. It starts in simulation mode and does
-not require or generate API credentials. Configure provider keys only in
-`~/.local/share/luna-translator/.env`. Use `luna-translator start|stop|restart|update|status|logs|open|password`
-to manage the deployment. Stopping it preserves the named data volume.
-
 ## llama.cpp CLI runtime
 
 The `llama-cpp` app builds the upstream llama.cpp source for the local CPU and
