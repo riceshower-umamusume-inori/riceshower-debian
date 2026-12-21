@@ -1,0 +1,6 @@
+id = "modern-web-guidance"
+name = "Google Modern Web Guidance"
+kind = "npx_skill"
+repo = "https://github.com/GoogleChrome/modern-web-guidance"
+npm_package = "modern-web-guidance"
+notes = "Installs Google's Modern Web Guidance agent skills into the current project using the official npx modern-web-guidance@latest install command. Requires Node.js and npm/npx. Run from the project root; the upstream CLI may update project-local agent skill files."
