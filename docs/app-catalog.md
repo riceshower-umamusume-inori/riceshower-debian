@@ -2,7 +2,7 @@
 
 The `install-app <id>` command reads one TOML file from `apps/`. Supported
 `kind` values are `apt`, `source`, `cargo`, `flatpak`, `appimage`,
-`appimage_latest`, `upstream_installer`, `desktop_deb`, and `npm_global`.
+`appimage_latest`, `upstream_installer`, `desktop_deb`, `npm_global`, and `npx_skill`.
 The installer detects Debian's native architecture with
 `dpkg --print-architecture` before selecting architecture-specific packages.
 
@@ -136,6 +136,30 @@ installs them user-locally under `~/.local`. It does not add the GitHub CLI
 third-party APT repository or authenticate automatically. Refreshes reuse the
 Go module and build caches when the pinned source and build fingerprint match.
 
+
+
+## Google Modern Web Guidance
+
+The optional `modern-web-guidance` entry installs Google's official agent skills
+for modern web development. It runs the documented upstream command:
+
+```bash
+npx modern-web-guidance@latest install
+```
+
+Run the app installer from the root of the project where the skills should be
+installed. Node.js and npm/npx must already be available. The upstream CLI
+installs project-local agent skill files; it does not install a browser or a
+desktop application. The package is fetched at install time from npm using
+`@latest`, as recommended by Google's setup guide.
+
+Install or inspect it with:
+
+```bash
+./install.sh list-apps
+./install.sh install-app modern-web-guidance --dry-run
+./install.sh install-app modern-web-guidance
+```
 
 ## npm global
 
