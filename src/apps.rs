@@ -1275,8 +1275,18 @@ fn install_npx_skill(app: &AppManifest, dry_run: bool, runner: &dyn Runner) -> R
         println!("dry-run: installs the skill into the current project directory");
         return Ok("latest-googlechrome-modern-web-guidance".into());
     }
-    run(runner, "node", &["--version"], "checking Node.js for Modern Web Guidance")?;
-    run(runner, "npm", &["--version"], "checking npm for Modern Web Guidance")?;
+    run(
+        runner,
+        "node",
+        &["--version"],
+        "checking Node.js for Modern Web Guidance",
+    )?;
+    run(
+        runner,
+        "npm",
+        &["--version"],
+        "checking npm for Modern Web Guidance",
+    )?;
     run(
         runner,
         "npx",
