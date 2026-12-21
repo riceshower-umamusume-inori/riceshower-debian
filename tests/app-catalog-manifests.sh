@@ -40,6 +40,11 @@ for path in sorted(directory.glob("*.toml")):
             assert all(isinstance(command, str) and command.strip() for command in commands), f"{path.name}: {key} must contain non-empty shell commands"
 
 required_apps = {"localsend", "spotify", "obs-studio", "telegram", "keepass", "retroarch", "vscode", "obsidian"}
+modern_web = tomllib.loads((directory / "modern-web-guidance.toml").read_text(encoding="utf-8"))
+assert modern_web["kind"] == "npx_skill", "Modern Web Guidance must use the dedicated npx skill backend"
+assert modern_web["npm_package"] == "modern-web-guidance", "Modern Web Guidance must use Google's official npm package"
+assert modern_web["repo"] == "https://github.com/GoogleChrome/modern-web-guidance", "Modern Web Guidance must point to Google's official repository"
+
 missing = required_apps - seen
 assert not missing, f"missing requested applications: {sorted(missing)}"
 
