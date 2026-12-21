@@ -270,6 +270,15 @@ pub fn load(directory: &Path) -> Result<Vec<AppManifest>> {
                 app.id
             );
         }
+        if app.kind == "npx_skill"
+            && (app.id != "modern-web-guidance"
+                || app.npm_package.as_deref() != Some("modern-web-guidance"))
+        {
+            bail!(
+                "npx skill '{}' is not an approved Modern Web Guidance installer",
+                app.id
+            );
+        }
         if app.kind == "upstream_installer" {
             let approved = match app.id.as_str() {
                 "oh-my-pi" => {
@@ -1255,6 +1264,28 @@ fn install_desktop_deb(
         (Ok(_), Err(error)) => Err(error).context("removing temporary OpenCode Desktop package"),
     }
 }
+fn install_npx_skill(app: &AppManifest, dry_run: bool, runner: &dyn Runner) -> Result<String> {
+    let package = app
+        .npm_package
+        .as_deref()
+        .context("npx skill requires npm_package")?;
+    if dry_run {
+        println!("dry-run: require Node.js and npm/npx");
+        println!("dry-run: npx --yes {package}@latest install");
+        println!("dry-run: installs the skill into the current project directory");
+        return Ok("latest-googlechrome-modern-web-guidance".into());
+    }
+    run(runner, "node", &["--version"], "checking Node.js for Modern Web Guidance")?;
+    run(runner, "npm", &["--version"], "checking npm for Modern Web Guidance")?;
+    run(
+        runner,
+        "npx",
+        &["--yes", &format!("{package}@latest"), "install"],
+        "installing Google Modern Web Guidance skill",
+    )?;
+    Ok("latest-googlechrome-modern-web-guidance".into())
+}
+
 fn install_npm_global(
     app: &AppManifest,
     dry_run: bool,
@@ -1895,6 +1926,7 @@ pub fn install(directory: &Path, id: &str, dry_run: bool, runner: &dyn Runner) -
             Path::new(&std::env::var("HOME").context("HOME is not set")?),
             runner,
         )?,
+        "npx_skill" => install_npx_skill(&app, dry_run, runner)?,
         other => bail!("app '{}' uses unsupported kind '{other}'", app.id),
     };
     run_post_install_commands(&app, directory, dry_run, runner)?;
