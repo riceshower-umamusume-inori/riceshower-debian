@@ -284,7 +284,7 @@ pub fn load(directory: &Path) -> Result<Vec<AppManifest>> {
                 "oh-my-pi" => {
                     app.installer_url.as_deref()
                         == Some("https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh")
-                        && app.installer_args == ["--source", "--ref", "main"]
+                        && app.installer_args == ["--binary"]
                 }
                 "hermes-agent" => {
                     app.installer_url.as_deref()
