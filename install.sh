@@ -49,8 +49,6 @@ if [[ ! -x $BINARY ]]; then
   exit 1
 fi
 
-# Fixed, unattended setup: Noctalia ecosystem + terminal profile + Cloudflare DNS + Zapret2.
-# Keep APT as the only package-manager integration; do not install the optional app catalog.
 exec "$BINARY" \
   --manifest-dir "$ROOT/manifest" \
   --dotfiles-dir "$ROOT/dotfiles" \
