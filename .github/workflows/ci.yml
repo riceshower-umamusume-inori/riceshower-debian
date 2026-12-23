@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y shellcheck lua5.4
       - run: sh tests/no-code-comments.sh
+      - run: bash tests/enhanced-h264ify.sh
       - run: sh tests/profile-package-availability-regression.sh
       - run: sh tests/installer-bootstrap.sh
       - run: sh tests/minimal-build-deps.sh
