@@ -31,7 +31,7 @@ if [[ -f "$ROOT/Cargo.toml" ]]; then
 fi
 
 if [[ -n $CARGO && -f "$ROOT/Cargo.toml" ]]; then
-  "$CARGO" build --locked --quiet --release --bins --manifest-path "$ROOT/Cargo.toml"
+  "$CARGO" build --locked --quiet --release --bin noctalia-setup --manifest-path "$ROOT/Cargo.toml"
   BINARY="$ROOT/target/release/noctalia-setup"
 else
   BINARY="$ROOT/noctalia-setup"
