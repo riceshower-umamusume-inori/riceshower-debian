@@ -145,7 +145,7 @@ jobs:
       - name: Build pinned Yazi workspace from source on Debian Sid
         if: matrix.image == 'debian:sid'
         run: |
-          su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh build --tool yazi'
+          su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./target/release/noctalia-setup build --tool yazi'
 
       - name: Build and install TwinDesk Full KVM from source on Debian Sid
         if: matrix.image == 'debian:sid'
@@ -161,4 +161,4 @@ jobs:
       - name: Install Harness² from source twice on Debian Sid
         if: matrix.image == 'debian:sid'
         run: |
-          su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh install-app harness2 && "$HOME/.local/bin/harness2" --help >/dev/null && ./install.sh install-app harness2 && "$HOME/.local/bin/harness2" --help >/dev/null'
+          su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./target/release/noctalia-setup install-app harness2 && "$HOME/.local/bin/harness2" --help >/dev/null && ./target/release/noctalia-setup install-app harness2 && "$HOME/.local/bin/harness2" --help >/dev/null'
