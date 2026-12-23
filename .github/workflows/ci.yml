@@ -35,7 +35,7 @@ jobs:
           name: riceshower-gui-smoke
           path: target/gui-smoke/
           if-no-files-found: ignore
-      - run: ./install.sh list-components
+      - run: ./target/release/noctalia-setup list-components
 
   shell:
     name: Shell
@@ -129,7 +129,7 @@ jobs:
           printf '%s\n' 'ci ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ci
           chmod 0440 /etc/sudoers.d/ci
           chown -R ci:ci . "$CARGO_HOME" "$RUSTUP_HOME"
-      - run: su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./install.sh list-components && ./install.sh install --dry-run --latest && ./install.sh install --dry-run --no-greeter --latest && ./install.sh package-managers --dry-run && sh tests/app-catalog-dry-run.sh && bash scripts/install-opencode-desktop.sh --dry-run'
+      - run: su ci -c 'cd "$GITHUB_WORKSPACE" && export PATH="/opt/cargo/bin:$PATH" CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup && ./target/release/noctalia-setup list-components && ./target/release/noctalia-setup install --dry-run --latest && ./target/release/noctalia-setup install --dry-run --no-greeter --latest && ./target/release/noctalia-setup package-managers --dry-run && sh tests/app-catalog-dry-run.sh && bash scripts/install-opencode-desktop.sh --dry-run'
       - name: Install Fcitx5 Lotus source build dependencies on Debian Sid
         if: matrix.image == 'debian:sid'
         run: sh tests/fcitx5-lotus-source-build.sh --install-deps
