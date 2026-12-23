@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [ -n "${ZSH_VERSION:-}" ]; then
+if [[ -n "${ZSH_VERSION:-}" ]]; then
   printf 'install.sh must run with bash: use ./install.sh or bash install.sh, not zsh install.sh.\n' >&2
   exit 1
 fi
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-
 CARGO=${CARGO:-}
 
 if [[ ${EUID} -eq 0 ]]; then
@@ -50,34 +49,15 @@ if [[ ! -x $BINARY ]]; then
   exit 1
 fi
 
-if "$BINARY" --manifest-dir "$ROOT/manifest" --dotfiles-dir "$ROOT/dotfiles" --profiles-dir "$ROOT/profiles" --apps-dir "$ROOT/apps" "$@"; then
-  STATUS=0
-else
-  STATUS=$?
-fi
-
-HAS_COMMAND=0
-for ARG in "$@"; do
-  case "$ARG" in
-    wizard|config|hardware|package-managers|list-apps|install-app|build|list-components|boot|configure-greeter|doctor|install|update|repair|uninstall|--help|-h|--version|-V)
-      HAS_COMMAND=1
-      ;;
-  esac
-done
-
-SHOULD_INSTALL_APP=0
-if [[ $HAS_COMMAND -eq 0 ]]; then
-  SHOULD_INSTALL_APP=1
-fi
-for ARG in "$@"; do
-  case "$ARG" in
-    wizard|install|update) SHOULD_INSTALL_APP=1 ;;
-    --dry-run) SHOULD_INSTALL_APP=0 ;;
-  esac
-done
-
-if [[ $STATUS -eq 0 && $SHOULD_INSTALL_APP -eq 1 ]]; then
-  bash "$ROOT/scripts/install-riceshower-app.sh" --bin-dir "$(dirname -- "$BINARY")" --data-root "$ROOT"
-fi
-
-exit "$STATUS"
+# Fixed, unattended setup: Noctalia ecosystem + terminal profile + Cloudflare DNS + Zapret2.
+# Keep APT as the only package-manager integration; do not install the optional app catalog.
+exec "$BINARY" \
+  --manifest-dir "$ROOT/manifest" \
+  --dotfiles-dir "$ROOT/dotfiles" \
+  --profiles-dir "$ROOT/profiles" \
+  --apps-dir "$ROOT/apps" \
+  install \
+  --profile terminal \
+  --managers apt \
+  --zapret2 \
+  --yes
