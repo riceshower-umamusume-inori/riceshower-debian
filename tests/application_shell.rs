@@ -72,11 +72,16 @@ fn desktop_frontend_exposes_package_manager_selection() {
 }
 
 #[test]
-fn installer_refreshes_both_frontends_after_an_update() {
+fn install_sh_runs_the_fixed_unattended_noctalia_stack_without_app_catalog_or_wizard() {
     let install = fs::read_to_string(root().join("install.sh")).unwrap();
     assert!(install.contains("build --locked --quiet --release --bins --manifest-path"));
-    assert!(install.contains("wizard|install|update"));
-    assert!(install.contains("scripts/install-riceshower-app.sh"));
+    assert!(install.contains("  install \\"));
+    assert!(install.contains("--profile terminal"));
+    assert!(install.contains("--managers apt"));
+    assert!(install.contains("--zapret2"));
+    assert!(install.contains("--yes"));
+    assert!(!install.contains("scripts/install-riceshower-app.sh"));
+    assert!(!install.contains("wizard|install|update"));
 }
 
 #[test]
