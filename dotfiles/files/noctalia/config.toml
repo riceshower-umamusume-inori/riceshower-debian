@@ -58,3 +58,20 @@ umbriel_overview_type_to_launch_enabled = true
 builtin = "Catppuccin"
 community_palette = "Catppuccin Mocha Sapphire"
 source = "community"
+
+# Keyboard navigation inside Noctalia surfaces (not global compositor shortcuts).
+[keybinds]
+validate = ["return", "kp_enter"]
+cancel = ["escape"]
+left = ["left"]
+right = ["right"]
+up = ["up"]
+down = ["down"]
+tab_next = ["tab"]
+tab_previous = ["shift+tab", "iso_left_tab"]
+category_next = ["ctrl+tab"]
+category_previous = ["ctrl+shift+iso_left_tab"]
+copy = ["ctrl+c"]
+save = ["ctrl+s"]
+select_all = ["ctrl+a"]
+delete = ["del"]
