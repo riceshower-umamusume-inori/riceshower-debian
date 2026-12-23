@@ -60,4 +60,3 @@ fi
   --zapret2 \
   --yes
 
-bash "$ROOT/scripts/install-enhanced-h264ify.sh"
