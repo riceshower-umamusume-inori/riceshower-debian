@@ -49,7 +49,7 @@ if [[ ! -x $BINARY ]]; then
   exit 1
 fi
 
-exec "$BINARY" \
+"$BINARY" \
   --manifest-dir "$ROOT/manifest" \
   --dotfiles-dir "$ROOT/dotfiles" \
   --profiles-dir "$ROOT/profiles" \
